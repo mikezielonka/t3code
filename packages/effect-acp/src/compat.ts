@@ -99,6 +99,7 @@ export type AgentCapabilities = {
     readonly fork?: Meta;
     readonly resume?: Meta;
     readonly close?: Meta;
+    readonly archive?: Meta;
     readonly delete?: Meta;
     readonly additionalDirectories?: Meta;
   };

@@ -253,6 +253,36 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["codex", "Codex"],
+    ["claudeAgent", "Claude Code"],
+    ["antigravity", "Antigravity"],
+  ] as const)("opts into native archiving per %s instance", async (driver, name) => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make(driver),
+          enabled: true,
+          ...(driver === "codex" && { config: { setupMode: "managed" } }),
+          displayName: "Work",
+        },
+      },
+    };
+    await using _screen = await render(panel({ openInstanceId: customId }));
+    const toggle = page.getByRole("switch", { name: `Archive settled threads in ${name}` }).first();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(toggle);
+    await expect
+      .poll(() => state.mutateProviderInstance.mock.calls.at(-1)?.[0])
+      .toMatchObject({
+        operation: "upsert",
+        instanceId: customId,
+        instance: { config: { archiveOnSettle: true } },
+      });
+  });
+
   it("updates one provider instance without sending a stale whole map", async () => {
     await setup();
     state.settings = {

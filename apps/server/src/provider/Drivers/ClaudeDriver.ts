@@ -1,3 +1,4 @@
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { ClaudeSettings } from "@t3tools/contracts/settings";
@@ -199,6 +200,23 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    const archiveError = (cause: unknown) =>
+      new ProviderAdapterProtocolError({
+        driver: DRIVER_KIND,
+        detail: "Could not sync the Claude Code archive",
+        cause,
+      });
+    const syncThreadArchive = (sessionId: string, archived: boolean) =>
+      Effect.tryPromise({
+        try: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
+        catch: archiveError,
+      }).pipe(
+        Effect.flatMap(({ syncClaudeArchive }) =>
+          syncClaudeArchive(sessionId, archived, configDir).pipe(Effect.mapError(archiveError)),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(Path.Path, path),
+      );
     const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
       driver: DRIVER_KIND,
@@ -580,7 +598,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
-      orchestrationAdapter,
+      orchestrationAdapter: {
+        ...orchestrationAdapter,
+        ...(enabled && config.archiveOnSettle === true && { syncThreadArchive }),
+      },
       textGeneration,
       investigatesCheckout: true,
       consumeResetCredit,

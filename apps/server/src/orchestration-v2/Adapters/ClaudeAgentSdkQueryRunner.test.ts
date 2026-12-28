@@ -41,6 +41,7 @@ import {
   makeLayerQueryRunner,
   selectMarkedMacOsDescendants,
   spawnClaudeProcessGroup,
+  syncClaudeArchive,
 } from "./ClaudeAdapter.ts";
 
 const FORK_SESSION_ID = "11111111-1111-4111-8111-111111111111";
@@ -83,6 +84,30 @@ const makeTestQueryRunner = (sdk: ClaudeAgentSdkBindings = {}) =>
     Layer.provide(Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined })),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
+
+it.effect(
+  "archives and restores only the selected Claude home without changing its transcript",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-archive-" });
+      const other = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-other-" });
+      const project = yield* writeClaudeSession(home);
+      const otherProject = yield* writeClaudeSession(other);
+      const transcript = path.join(project, FORK_SESSION_ID + ".jsonl");
+      const original = yield* fs.readFileString(transcript);
+      for (const archived of [true, false]) {
+        yield* syncClaudeArchive(FORK_SESSION_ID, archived, home);
+        const marker = yield* fs.readFileString(
+          path.join(project, FORK_SESSION_ID, "archived.json"),
+        );
+        assert.equal(JSON.parse(marker).archived, archived);
+        assert.isFalse(yield* fs.exists(path.join(otherProject, FORK_SESSION_ID, "archived.json")));
+        assert.equal(yield* fs.readFileString(transcript), original);
+      }
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 
 it.effect("forks a session stored under the instance's own CLAUDE_CONFIG_DIR", () =>
   Effect.scoped(

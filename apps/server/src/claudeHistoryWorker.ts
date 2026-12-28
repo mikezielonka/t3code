@@ -1,4 +1,6 @@
 import {
+  archiveSession,
+  unarchiveSession,
   forkSession,
   getSessionMessages,
   getSubagentMessages,
@@ -27,6 +29,11 @@ export async function runClaudeHistoryWorker(
 ): Promise<void> {
   const { agentId, readHead = true, ...options } = decodeHistoryOptions(rawOptions ?? "{}");
   if (!sessionId) throw new Error("Claude history session id is required.");
+  if (method === "archiveSession" || method === "unarchiveSession") {
+    const move = method === "archiveSession" ? archiveSession : unarchiveSession;
+    await move(sessionId);
+    return;
+  }
   const result =
     method === "getSessionMessages"
       ? await getSessionMessages(sessionId, options)

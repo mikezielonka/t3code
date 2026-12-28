@@ -1156,6 +1156,8 @@ export interface ProviderAdapterSessionRuntime {
   }) => Effect.Effect<void, ProviderAdapterError>;
   /** True while an archive by `unloadThread` holds, so the thread is unloaded and asking again is futile. */
   readonly isThreadArchived?: (providerThread: OrchestrationV2ProviderThread) => boolean;
+  /** Invalidate the archive cache after another connection restores a thread. */
+  readonly markThreadRestored?: (thread: OrchestrationV2ProviderThread) => void;
   readonly respondToRuntimeRequest: (
     input: ProviderAdapterRuntimeRequestResponseInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
@@ -1208,6 +1210,11 @@ export class ProviderAdapter extends Context.Service<
     readonly requiresInstallationWhileRunning?: boolean;
     /** Start importing code in the background without constructing a session or running the CLI. */
     readonly preload?: Effect.Effect<void>;
+    /** Opt-in native archive sync for threads without a loaded session. */
+    readonly syncThreadArchive?: (
+      nativeId: string,
+      archived: boolean,
+    ) => Effect.Effect<void, ProviderAdapterError>;
     /** Captured before opening each runtime. */
     readonly viewedIdlePolicy?: () => ViewedIdlePolicy;
     readonly getCapabilities: () => Effect.Effect<

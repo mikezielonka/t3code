@@ -442,10 +442,58 @@ const layerTest = ProviderHostLive.layer.pipe(
 
 it.layer(layerTest)("AntigravityDriver", (it) => {
   it.effect.skipIf(windowsHost)(
+    "sends reversible archive requests only after the ACP agent advertises support",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ config: { archiveOnSettle: true } });
+        const sync = h.instance.orchestrationAdapter.syncThreadArchive!;
+        yield* sync("native-thread", true);
+        yield* sync("native-thread", false);
+        expect((yield* h.readRequests).map((r) => r.method)).toEqual(["initialize"]);
+        // Antigravity speaks the ACP v1 wire shape, including on versions reporting protocol 2.
+        const executable = yield* h.makeExecutable("archive-capable");
+        const script = `
+        const fs = require("node:fs");
+        require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+          const {id,method,params} = JSON.parse(line);
+          if (id == null) return;
+          fs.appendFileSync(process.env.T3_ACP_REQUEST_LOG_PATH,line+"\\n");
+          const result = method === "initialize"
+            ? {protocolVersion:1,agentCapabilities:{sessionCapabilities:{archive:{},list:{}}}}
+            : {};
+          console.log(JSON.stringify({jsonrpc:"2.0",id,result}));
+        });`;
+        yield* h.fs.writeFileString(
+          executable.executablePath,
+          "#!/bin/sh\nexec " +
+            shellQuote(yield* HostProcess.ExecutablePath) +
+            " -e " +
+            shellQuote(script) +
+            "\n",
+        );
+        h.controls.selected = executable;
+        yield* sync("native-thread", true);
+        yield* sync("native-thread", false);
+        const requests = yield* h.readRequests;
+        expect(requests.map((r) => r.method)).toEqual([
+          "initialize",
+          "initialize",
+          "session/archive",
+          "initialize",
+          "session/unarchive",
+        ]);
+        for (const r of requests.filter((r) => r.method !== "initialize"))
+          expect(r.params).toEqual({ sessionId: "native-thread" });
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
     "refreshes the selected executable and limits form capabilities to chat",
     () =>
       Effect.gen(function* () {
         const h = yield* makeHarness();
+        expect(h.instance.orchestrationAdapter.syncThreadArchive).toBeUndefined();
         yield* h.refresh();
         const snapshot = yield* h.instance.snapshot.getSnapshot;
         expect(snapshot.status).toBe("ready");

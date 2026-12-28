@@ -1692,7 +1692,12 @@ const sharesServerClaudeHome = Effect.fnUntraced(function* (
 });
 
 const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
-  readonly method: "forkSession" | "getSessionMessages" | "getSubagentMessages";
+  readonly method:
+    | "archiveSession"
+    | "unarchiveSession"
+    | "forkSession"
+    | "getSessionMessages"
+    | "getSubagentMessages";
   readonly sessionId: string;
   readonly options?:
     | ForkSessionOptions
@@ -1737,6 +1742,15 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
   }
   return result.stdout;
 });
+
+// The SDK stores archive marks next to the local transcript. Use the instance's
+// history worker so an account override never changes the host process environment.
+export const syncClaudeArchive = (sessionId: string, archived: boolean, configDir: string) =>
+  runClaudeWorker({
+    method: archived ? "archiveSession" : "unarchiveSession",
+    sessionId,
+    environment: { CLAUDE_CONFIG_DIR: configDir },
+  }).pipe(Effect.asVoid);
 
 const forkClaudeSessionInWorker = Effect.fn("forkClaudeSessionInWorker")(function* (
   input: ClaudeAgentSdkSessionForkInput,

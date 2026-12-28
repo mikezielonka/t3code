@@ -1,3 +1,4 @@
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -793,7 +794,8 @@ export const AntigravityDriver: ProviderDriver<
         const identity = observeVersion
           ? yield* externalExecutableIdentity(executable.executablePath)
           : undefined;
-        const version = (yield* runtime.initialize()).agentInfo?.version;
+        const initialized = yield* runtime.initialize();
+        const version = initialized.agentInfo?.version;
         const refused = yield* runtimeIncompatibility(executable, version);
         // An unversioned or late handshake cannot supersede a known version.
         if (version && identity && attempt > completedExternalAttempt) {
@@ -802,6 +804,20 @@ export const AntigravityDriver: ProviderDriver<
         }
         if (refused) {
           return yield* new AcpErrors.AcpTransportError({ detail: refused.detail, cause: refused });
+        }
+        // A new message can resume a settled session without an explicit unsettle.
+        // ACP agents may reject resume until the archive mark is cleared.
+        if (
+          settings.archiveOnSettle &&
+          input.resumeSessionId &&
+          initialized.agentCapabilities?.sessionCapabilities?.archive != null
+        ) {
+          yield* runtime.request("session/unarchive", { sessionId: input.resumeSessionId }).pipe(
+            Effect.timeout("5 seconds"),
+            Effect.catch(() =>
+              Effect.logWarning("Could not restore the Antigravity session before resume."),
+            ),
+          );
         }
         return yield* runtime.start();
       });
@@ -1279,6 +1295,34 @@ export const AntigravityDriver: ProviderDriver<
       ),
     });
 
+    let unsupportedArchive: ExternalExecutableIdentity | undefined;
+    const syncThreadArchive = Effect.fn("AntigravityDriver.syncThreadArchive")(
+      function* (sessionId: string, archived: boolean) {
+        // Avoid repeatedly starting an unsupported agent. Recheck after a binary change.
+        const executable = yield* installation.resolve(settings.binaryPath, processEnvironment);
+        const identity = yield* externalExecutableIdentity(executable.executablePath);
+        if (identity && Equal.equals(unsupportedArchive, identity)) return;
+        // No session/new, sign-in or deletion is needed for either request.
+        const runtime = yield* makeDisposableRuntime({});
+        const initialized = yield* runtime.initialize();
+        if (initialized.agentCapabilities?.sessionCapabilities?.archive == null) {
+          unsupportedArchive = identity;
+          return;
+        }
+        unsupportedArchive = undefined;
+        yield* runtime.request(archived ? "session/archive" : "session/unarchive", { sessionId });
+      },
+      Effect.scoped,
+      Effect.mapError(
+        (cause) =>
+          new ProviderAdapterProtocolError({
+            driver: DRIVER,
+            detail: "Could not sync the Antigravity archive",
+            cause,
+          }),
+      ),
+    );
+
     const refreshModels = Effect.fn("AntigravityDriver.refreshModels")(
       function* () {
         const processScope = yield* Scope.make();
@@ -1371,7 +1415,10 @@ export const AntigravityDriver: ProviderDriver<
                   }),
               ),
             ),
-      orchestrationAdapter,
+      orchestrationAdapter: {
+        ...orchestrationAdapter,
+        ...(enabled && config.archiveOnSettle === true && { syncThreadArchive }),
+      },
       textGeneration,
       auth: authFlow.controller,
       invalidateCaches: installation.invalidateUpdateCheck,

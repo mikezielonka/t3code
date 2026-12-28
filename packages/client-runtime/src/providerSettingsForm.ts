@@ -123,6 +123,25 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Where Claude keeps its settings, sign-in and sessions. Sets CLAUDE_CONFIG_DIR."),
   ],
   ["Separate sign-in for a second account.", msg("Separate sign-in for a second account.")],
+  ["Archive settled threads in Claude Code", msg("Archive settled threads in Claude Code")],
+  [
+    "Archive idle conversations on settle or archive. Restore them when active again.",
+    msg("Archive idle conversations on settle or archive. Restore them when active again."),
+  ],
+  ["Archive settled threads in Antigravity", msg("Archive settled threads in Antigravity")],
+  [
+    "Requires an agent that advertises ACP archive support. Other versions leave conversations unchanged.",
+    msg(
+      "Requires an agent that advertises ACP archive support. Other versions leave conversations unchanged.",
+    ),
+  ],
+  ["Archive settled threads in Codex", msg("Archive settled threads in Codex")],
+  [
+    "Archive the Codex conversation when you settle or archive a thread. Restore it when the thread is active again.",
+    msg(
+      "Archive the Codex conversation when you settle or archive a thread. Restore it when the thread is active again.",
+    ),
+  ],
   ["Extra arguments for codex app-server.", msg("Extra arguments for codex app-server.")],
   ["Extra arguments for claude.", msg("Extra arguments for claude.")],
   ["From 100,000 to 1,000,000 tokens.", msg("From 100,000 to 1,000,000 tokens.")],
@@ -220,6 +239,8 @@ export function deriveProviderSettingsFields(
   value?: unknown,
   resolve: M = mSource,
 ): ReadonlyArray<ProviderSettingsFieldModel> {
+  const managedCodex =
+    definition.driverKind === "codex" && readProviderConfigString(value, "setupMode") === "managed";
   const isLocalAcp =
     definition.driverKind === "acpRegistry" &&
     readProviderConfigString(value, "source") === "local";
@@ -239,6 +260,8 @@ export function deriveProviderSettingsFields(
       const fieldSchema = definition.settingsSchema.fields[key]!;
       const formAnnotation = readProviderSettingsFormAnnotation(fieldSchema);
       if (formAnnotation.hidden) return [];
+      // T3 owns launch paths and arguments for managed Codex, but not the archive preference.
+      if (managedCodex && key !== "archiveOnSettle") return [];
       const visibleWhen = formAnnotation.visibleWhen;
       const controller =
         visibleWhen === undefined ? undefined : definition.settingsSchema.fields[visibleWhen.field];
