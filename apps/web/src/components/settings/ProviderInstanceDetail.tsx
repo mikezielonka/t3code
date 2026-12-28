@@ -636,35 +636,35 @@ export function ProviderInstanceDetail({
       </SettingsSection>
 
       <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
-        {managedRuntime ??
-          (driverOption ? (
-            <ProviderSettingsForm
-              definition={driverOption}
-              part="launch"
-              value={instance.config}
-              idPrefix={`provider-instance-${instanceId}`}
-              onChange={(config) => onUpdate(withProviderConfig(instance, config))}
-              managed={
-                instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
-              }
-              environmentId={environmentId}
-            />
-          ) : (
-            <SettingsRow
-              title={gt`Not supported`}
-              description={
-                (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
-                  <T>
-                    This provider uses{" "}
-                    <code className="text-foreground">
-                      <Var>{String(instance.driver)}</Var>
-                    </code>
-                    , which this version of T3 Code doesn't include. Its settings are kept.
-                  </T>
-                )
-              }
-            />
-          ))}
+        {managedRuntime}
+        {driverOption ? (
+          <ProviderSettingsForm
+            definition={driverOption}
+            part="launch"
+            value={instance.config}
+            idPrefix={`provider-instance-${instanceId}`}
+            onChange={(config) => onUpdate(withProviderConfig(instance, config))}
+            managed={
+              instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }
+            }
+            environmentId={environmentId}
+          />
+        ) : (
+          <SettingsRow
+            title={gt`Not supported`}
+            description={
+              (instance.driver === "grok" ? provider?.unavailableReason : undefined) ?? (
+                <T>
+                  This provider uses{" "}
+                  <code className="text-foreground">
+                    <Var>{String(instance.driver)}</Var>
+                  </code>
+                  , which this version of T3 Code doesn't include. Its settings are kept.
+                </T>
+              )
+            }
+          />
+        )}
         <div inert={instanceLocks?.wholeEnvironment}>
           {instanceLocks?.wholeEnvironment ? (
             <div className="px-3 pt-3 sm:px-4">

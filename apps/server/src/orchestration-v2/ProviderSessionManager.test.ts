@@ -739,6 +739,7 @@ function layerTest(input: {
   readonly scopeCloseGate?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
   readonly runtime?: Partial<ProviderAdapter.ProviderAdapterSessionRuntime>;
+  readonly syncThreadArchive?: ProviderAdapter.ProviderAdapter["Service"]["syncThreadArchive"];
   readonly retired?: Deferred.Deferred<void>;
   readonly superseded?: Deferred.Deferred<void>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
@@ -823,6 +824,7 @@ function layerTest(input: {
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle({
           ...adapter,
+          ...(input.syncThreadArchive && { syncThreadArchive: input.syncThreadArchive }),
           ...(input.retired && { retired: Deferred.await(input.retired) }),
           ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
         }),
@@ -3462,6 +3464,99 @@ it.effect("ProviderSessionManagerV2 refreshes a pinned idle session on command_o
       Effect.scoped,
     );
   }),
+);
+
+it.effect(
+  "syncs only the current idle native thread and ignores a stale settlement after reopen",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const busy = yield* Ref.make(true);
+      const moves: Array<[string, boolean]> = [];
+      const unloads = yield* Queue.unbounded<string>();
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("sync-archive");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+        const settled = { ...created.payload, settledOverride: "settled" as const, settledAt: now };
+        const active = { ...created.payload, settledOverride: "active" as const };
+        yield* eventSink.write({
+          events: [
+            created,
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              occurredAt: now,
+              payload: makeProviderThread({ idAllocator, threadId, providerSessionId, now }),
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "thread.settled",
+              threadId,
+              occurredAt: now,
+              payload: settled,
+            },
+          ],
+        });
+        yield* manager.syncThreadArchive(settled);
+        assert.deepEqual(moves, [["native-thread", true]]);
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "thread.unsettled",
+              threadId,
+              occurredAt: now,
+              payload: active,
+            },
+          ],
+        });
+        yield* manager.syncThreadArchive(active);
+        yield* manager.syncThreadArchive(settled);
+        assert.deepEqual(moves, [
+          ["native-thread", true],
+          ["native-thread", false],
+        ]);
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "thread.settled",
+              threadId,
+              occurredAt: now,
+              payload: settled,
+            },
+          ],
+        });
+        yield* manager.syncThreadArchive(settled);
+        assert.deepEqual(yield* Queue.clear(unloads), []);
+        yield* Ref.set(busy, false);
+        yield* manager.syncThreadArchive(settled);
+        assert.deepEqual(yield* Queue.clear(unloads), ["archive:native-thread"]);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1000,
+            unloads,
+            hasPendingBackgroundWorkForThread: Ref.get(busy),
+            syncThreadArchive: (id, value) =>
+              Effect.sync(() => {
+                moves.push([id, value]);
+              }),
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
 );
 
 it.effect(

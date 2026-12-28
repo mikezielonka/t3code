@@ -7922,6 +7922,8 @@
   "04e7b762ed2c5c71": "Onde o Codex guarda as configurações, o login e as sessões. Define CODEX_HOME.",
   "742e4ad73b370b2e": "Onde o Claude guarda as configurações, o login e as sessões. Define CLAUDE_CONFIG_DIR.",
   "73cd3de8811baafb": "Login separado para uma segunda conta.",
+  "4c24990c6ddd5382": "Arquivar conversas concluídas no Codex",
+  "2f03889dccaaf38b": "Arquiva a conversa no Codex quando você conclui ou arquiva o tópico. Restaura a conversa quando o tópico volta a ficar ativo.",
   "a11d4aaba4b92904": "Argumentos adicionais para codex app-server.",
   "fd8cd77752d4afdb": "Argumentos adicionais para claude.",
   "132f8e552eb8d55f": "De 100.000 a 1.000.000 de tokens.",

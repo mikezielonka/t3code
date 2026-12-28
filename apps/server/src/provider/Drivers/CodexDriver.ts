@@ -27,6 +27,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
@@ -603,7 +604,51 @@ export const CodexDriver: ProviderDriver<
       invalidateCaches: codexHelper.invalidateAll,
       // On Windows the idle helper locks the executable the updater must replace.
       beforeUpdate: codexHelper.invalidateAll,
-      orchestrationAdapter,
+      orchestrationAdapter: {
+        ...orchestrationAdapter,
+        ...(enabled &&
+          config.archiveOnSettle === true && {
+            syncThreadArchive: (threadId: string, archived: boolean) =>
+              codexHelper
+                .withClient(
+                  {
+                    binaryPath: effectiveConfig.binaryPath,
+                    homePath: effectiveConfig.homePath,
+                    launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+                    environment: processEnv,
+                  },
+                  ({ client }) =>
+                    // Older servers ignore thread/list filters. Address only the native ID
+                    // and accept the missing source rollout on a repeated move.
+                    client.raw
+                      .request(archived ? "thread/archive" : "thread/unarchive", { threadId })
+                      .pipe(
+                        Effect.asVoid,
+                        Effect.catchTags({
+                          CodexAppServerRequestError: (error) =>
+                            error.errorMessage.includes(
+                              archived
+                                ? "no rollout found for thread id"
+                                : "no archived rollout found for thread id",
+                            )
+                              ? Effect.void
+                              : Effect.fail(error),
+                        }),
+                      ),
+                )
+                .pipe(
+                  Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapterProtocolError({
+                        driver: DRIVER_KIND,
+                        detail: "Could not sync the Codex archive",
+                        cause,
+                      }),
+                  ),
+                ),
+          }),
+      },
       textGeneration,
       investigatesCheckout: true,
     } satisfies ProviderInstance;

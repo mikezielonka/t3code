@@ -253,6 +253,32 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("opts into native archiving per Codex instance with a managed runtime", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          config: { setupMode: "managed" },
+          displayName: "Work",
+        },
+      },
+    };
+    await using _screen = await render(panel({ openInstanceId: customId }));
+    const toggle = page.getByRole("switch", { name: "Archive settled threads in Codex" }).first();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(toggle);
+    await expect
+      .poll(() => state.mutateProviderInstance.mock.calls.at(-1)?.[0])
+      .toMatchObject({
+        operation: "upsert",
+        instanceId: customId,
+        instance: { config: { archiveOnSettle: true } },
+      });
+  });
+
   it("updates one provider instance without sending a stale whole map", async () => {
     await setup();
     state.settings = {

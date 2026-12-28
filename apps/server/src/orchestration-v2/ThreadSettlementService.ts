@@ -51,6 +51,7 @@ import {
 import { makeNoPullRequestRechecks } from "./noPullRequestRechecks.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
+import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
 
@@ -900,9 +901,12 @@ export const make = Effect.gen(function* () {
       return sweepThread(threadId).pipe(FiberSet.run(threadSweeps), Effect.asVoid);
     });
 
+  const sessions = yield* ProviderSessionManagerV2;
+  const archiveSlots = yield* Semaphore.make(2);
+  const settlementRuns = yield* FiberSet.make<void>();
+
   // Settle scripts run one at a time: a script may clean up across the repository, and a burst of
   // settlements (a restart sweep, a bulk settle) would otherwise start one shell per thread at once.
-  const settleScriptRuns = yield* FiberSet.make<void>();
   const settleScriptSlot = yield* Semaphore.make(1);
   const pendingSettleScripts = yield* PendingSettleScripts.PendingSettleScripts;
   // Scripts waiting for the last open thread in their worktree, bound to that worktree.
@@ -1047,7 +1051,7 @@ export const make = Effect.gen(function* () {
             return Effect.forEach(
               waiting,
               ({ id, settledAt }) =>
-                runSettleScript(id, settledAt).pipe(FiberSet.run(settleScriptRuns)),
+                runSettleScript(id, settledAt).pipe(FiberSet.run(settlementRuns)),
               { discard: true },
             );
           }
@@ -1064,7 +1068,7 @@ export const make = Effect.gen(function* () {
             { discard: true },
           );
         }),
-        FiberSet.run(settleScriptRuns),
+        FiberSet.run(settlementRuns),
       );
       if (run.completion) {
         // Interrupting the completion closes the script's terminal, so only the wait is bounded:
@@ -1111,7 +1115,7 @@ export const make = Effect.gen(function* () {
           : null;
       yield* terminals.closeOnSettle({ threadId });
       if (settledAt === null) return;
-      yield* runSettleScript(threadId, settledAt).pipe(FiberSet.run(settleScriptRuns));
+      yield* runSettleScript(threadId, settledAt).pipe(FiberSet.run(settlementRuns));
     },
     (effect, threadId) =>
       effect.pipe(
@@ -1132,13 +1136,30 @@ export const make = Effect.gen(function* () {
     Effect.forEach(
       [...heldSettleScripts],
       ([threadId, { settledAt }]) =>
-        runSettleScript(threadId, settledAt).pipe(FiberSet.run(settleScriptRuns)),
+        runSettleScript(threadId, settledAt).pipe(FiberSet.run(settlementRuns)),
       { discard: true },
     ),
   );
 
   const isForegroundItem = makeForegroundWorkTracker();
   const processEvent = (event: OrchestrationV2DomainEvent) => {
+    if (
+      event.type === "thread.settled" ||
+      event.type === "thread.archived" ||
+      event.type === "thread.unarchived" ||
+      (event.type === "thread.unsettled" && event.payload.settledOverride === "active")
+    ) {
+      return sessions
+        .syncThreadArchive(event.payload)
+        .pipe(
+          archiveSlots.withPermits(1),
+          FiberSet.run(settlementRuns),
+          Effect.andThen(processSettlementEvent(event)),
+        );
+    }
+    return processSettlementEvent(event);
+  };
+  const processSettlementEvent = (event: OrchestrationV2DomainEvent) => {
     const foreground = isForegroundItem(event);
     switch (event.type) {
       case "thread.settled":
@@ -1210,7 +1231,7 @@ export const make = Effect.gen(function* () {
     // Settlements whose script had not started before the last stop.
     yield* forkParked(
       Effect.forEach(pendingSettleScripts.unstarted, (script) =>
-        runSettleScript(script.threadId, script.settledAt).pipe(FiberSet.run(settleScriptRuns)),
+        runSettleScript(script.threadId, script.settledAt).pipe(FiberSet.run(settlementRuns)),
       ),
     );
     yield* forkParked(

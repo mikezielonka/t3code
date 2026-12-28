@@ -10729,6 +10729,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const threadId = providerThread.nativeThreadRef?.nativeId;
             if (threadId != null) yield* applyServiceTier(threadId, modelSelection);
           }),
+          markThreadRestored: (thread) => {
+            archivedThreads.delete(thread.nativeThreadRef?.nativeId ?? "");
+          },
           isThreadArchived: (providerThread) =>
             archivedThreads.has(providerThread.nativeThreadRef?.nativeId ?? ""),
           releaseOnNetworkChange: Effect.succeed(true),

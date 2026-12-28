@@ -13,6 +13,7 @@ import {
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  isDelegatedAppThread,
   isOrchestrationV2WorkActive,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
@@ -376,6 +377,7 @@ export interface ProviderSessionManagerV2Shape {
     readonly providerSessionId: ProviderSessionId;
     readonly threadId: ThreadId;
   }) => Effect.Effect<ReadonlyArray<ThreadId>>;
+  readonly syncThreadArchive: (thread: OrchestrationV2AppThread) => Effect.Effect<void>;
   /**
    * Forgets that the thread has this provider thread loaded, so its next resume reaches the
    * adapter. Leaves the attachment, idle unload and MCP credential alone, unlike detach.
@@ -4735,6 +4737,102 @@ export const layerWithOptions = (
                     cause,
                   }),
                 ),
+              ),
+            ),
+        ),
+        syncThreadArchive: Effect.fn("ProviderSessionManager.syncThreadArchive")(
+          function* (eventThread) {
+            const { id: threadId, activeProviderThreadId, providerInstanceId } = eventThread;
+            if (activeProviderThreadId === null || isDelegatedAppThread(eventThread)) return;
+            const adapter = yield* registry.get(providerInstanceId);
+            const sync = adapter.syncThreadArchive;
+            if (!sync) return;
+            // Re-read after taking the command lock. A reply may already have superseded the settle.
+            yield* threadCommands.withLock(
+              threadId,
+              Effect.gen(function* () {
+                const { thread, runs, providerThreads, subagents } =
+                  yield* projectionStore.getThreadRecords(
+                    threadId,
+                    ["runs", "providerThreads", "subagents"],
+                    {
+                      runStatuses: ["queued", ...WORKING_RUN_STATUSES],
+                      providerThreadIds: [activeProviderThreadId],
+                      subagentStatuses: ACTIVE_SUBAGENT_STATUSES,
+                    },
+                  );
+                const providerThread = providerThreads.find(
+                  (item) => item.id === activeProviderThreadId,
+                );
+                const nativeId = providerThread?.nativeThreadRef?.nativeId;
+                if (
+                  !providerThread ||
+                  !nativeId ||
+                  providerThread.ownerNodeId !== null ||
+                  providerThread.appThreadId !== threadId ||
+                  thread.providerInstanceId !== providerInstanceId ||
+                  providerThread.providerInstanceId !== providerInstanceId ||
+                  providerThread.driver !== adapter.driver ||
+                  thread.activeProviderThreadId !== activeProviderThreadId ||
+                  thread.deletedAt !== null ||
+                  runs.length ||
+                  subagents.length
+                )
+                  return;
+                const archive = thread.archivedAt !== null || thread.settledOverride === "settled";
+                if (
+                  archive !==
+                  (eventThread.archivedAt !== null || eventThread.settledOverride === "settled")
+                )
+                  return;
+                const { providerSessionId } = providerThread;
+                if (archive) {
+                  const shell = yield* projectionStore.getThreadShell(threadId);
+                  if (
+                    !shell ||
+                    shell.pendingRuntimeRequest ||
+                    shell.pendingBackgroundTasks?.length ||
+                    (yield* hasListeningAgentServerFor(new Set([threadId])))
+                  )
+                    return;
+                }
+                if (providerSessionId === null) return yield* sync(nativeId, archive);
+                yield* threadAttachment.withLock(
+                  threadAttachmentKey({ providerSessionId, threadId }),
+                  Effect.gen(function* () {
+                    const live = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+                    if (archive) {
+                      if (
+                        live?.runtime.hasPendingBackgroundWorkForThread &&
+                        (yield* live.runtime.hasPendingBackgroundWorkForThread(providerThread))
+                      )
+                        return;
+                      if (live?.exposedRuntime.unloadThread) {
+                        yield* forgetProviderThreadLoaded({
+                          providerSessionId,
+                          threadId,
+                          runtime: live.runtime,
+                        });
+                        yield* live.exposedRuntime.unloadThread({ providerThread, archive: true });
+                        return;
+                      }
+                    }
+                    yield* sync(nativeId, archive);
+                    if (!archive) live?.runtime.markThreadRestored?.(providerThread);
+                  }),
+                );
+              }).pipe(Effect.timeout("5 seconds")),
+            );
+          },
+          (effect, thread) =>
+            effect.pipe(
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.interrupt
+                  : Effect.logWarning("Native archive sync failed", {
+                      threadId: thread.id,
+                      cause: Cause.pretty(cause),
+                    }),
               ),
             ),
         ),

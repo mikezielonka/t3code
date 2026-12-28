@@ -13,6 +13,14 @@ Click **Set up** next to Codex on the Welcome page, or select Codex in **Setting
 
 If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 
+## Archive settled threads in Codex
+
+In **Settings → Providers**, select a Codex account and turn on **Archive settled threads in Codex** under **Launch settings**. This is off by default for each account.
+
+When you settle or archive an idle thread, T3 Code asks Codex to archive the matching conversation. Making the thread active again restores it. Unarchiving a thread that is still settled leaves the conversation archived until you unsettle it or send a message.
+
+This applies to new actions only. T3 Code skips busy threads and leaves delegated tasks on their own cleanup schedule. If Codex is unavailable or work is still running, the T3 action still succeeds. To try again, unsettle and settle the thread once it is idle.
+
 ## Use multiple accounts
 
 Configure multiple CLI logins with an **account folder** so work and personal accounts can continue the same threads:

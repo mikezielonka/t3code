@@ -856,6 +856,14 @@ export const CodexSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    archiveOnSettle: Schema.optionalKey(Schema.Boolean).pipe(
+      Schema.annotateKey({
+        title: "Archive settled threads in Codex",
+        description:
+          "Archive the Codex conversation when you settle or archive a thread. Restore it when the thread is active again.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     shadowHomePath: TrimmedString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
@@ -880,7 +888,7 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs", "archiveOnSettle"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
