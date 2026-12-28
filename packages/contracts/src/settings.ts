@@ -917,6 +917,14 @@ const InstanceIdleCompaction = Schema.Literals(
 
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
+    archiveOnSettle: Schema.optionalKey(Schema.Boolean).pipe(
+      Schema.annotateKey({
+        title: "Archive settled threads in Claude Code",
+        description:
+          "Archive idle conversations on settle or archive. Restore them when active again.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
@@ -980,7 +988,14 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompactWindow",
+      "idleCompaction",
+      "launchArgs",
+      "archiveOnSettle",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
@@ -1002,6 +1017,14 @@ const antigravityGcpFieldVisibility = {
 
 export const AntigravitySettings = makeProviderSettingsSchema(
   {
+    archiveOnSettle: Schema.optionalKey(Schema.Boolean).pipe(
+      Schema.annotateKey({
+        title: "Archive settled threads in Antigravity",
+        description:
+          "Requires an agent that advertises ACP archive support. Other versions leave conversations unchanged.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
@@ -1074,7 +1097,7 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
+  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath", "archiveOnSettle"] },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
 

@@ -123,6 +123,18 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Where Claude keeps its settings, sign-in and sessions. Sets CLAUDE_CONFIG_DIR."),
   ],
   ["Separate sign-in for a second account.", msg("Separate sign-in for a second account.")],
+  ["Archive settled threads in Claude Code", msg("Archive settled threads in Claude Code")],
+  [
+    "Archive idle conversations on settle or archive. Restore them when active again.",
+    msg("Archive idle conversations on settle or archive. Restore them when active again."),
+  ],
+  ["Archive settled threads in Antigravity", msg("Archive settled threads in Antigravity")],
+  [
+    "Requires an agent that advertises ACP archive support. Other versions leave conversations unchanged.",
+    msg(
+      "Requires an agent that advertises ACP archive support. Other versions leave conversations unchanged.",
+    ),
+  ],
   ["Archive settled threads in Codex", msg("Archive settled threads in Codex")],
   [
     "Archive the Codex conversation when you settle or archive a thread. Restore it when the thread is active again.",

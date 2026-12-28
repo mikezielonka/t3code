@@ -29,6 +29,14 @@ Choose **Sign-in method** in the Antigravity instance settings:
 
 API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Google env vars do not override the instance's configured method.
 
+## Archive settled threads in Antigravity
+
+In **Settings → Providers**, select the Antigravity instance and turn on **Archive settled threads in Antigravity**. Each instance starts with this setting off.
+
+When you settle or archive an idle thread, T3 Code asks Antigravity to archive its session. Making the thread active again requests a restore. T3 Code skips busy threads and delegated tasks. If the request fails, the T3 Code action still succeeds.
+
+The agent must advertise session archive support during ACP initialization. If it does not, T3 Code leaves the native session alone. This setting applies only to the ACP session used by this provider.
+
 ## Models, planning, and goals
 
 - Models (including Claude and GPT when included in your plan) and thinking levels come from your Antigravity account.

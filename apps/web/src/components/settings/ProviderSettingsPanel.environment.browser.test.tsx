@@ -253,21 +253,25 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
-  it("opts into native archiving per Codex instance with a managed runtime", async () => {
+  it.each([
+    ["codex", "Codex"],
+    ["claudeAgent", "Claude Code"],
+    ["antigravity", "Antigravity"],
+  ] as const)("opts into native archiving per %s instance", async (driver, name) => {
     await setup();
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
         [customId]: {
-          driver: ProviderDriverKind.make("codex"),
+          driver: ProviderDriverKind.make(driver),
           enabled: true,
-          config: { setupMode: "managed" },
+          ...(driver === "codex" && { config: { setupMode: "managed" } }),
           displayName: "Work",
         },
       },
     };
     await using _screen = await render(panel({ openInstanceId: customId }));
-    const toggle = page.getByRole("switch", { name: "Archive settled threads in Codex" }).first();
+    const toggle = page.getByRole("switch", { name: `Archive settled threads in ${name}` }).first();
     await expect.element(toggle).toHaveAttribute("aria-checked", "false");
     await userEvent.click(toggle);
     await expect

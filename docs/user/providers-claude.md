@@ -11,6 +11,14 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 - **Sign-in method**: Choose **Claude subscription** or **Anthropic Console**.
 - You can still run `claude auth login` yourself, or choose **Do it in a terminal instead**. See [provider setup](./install.md#providers).
 
+## Archive settled threads in Claude Code
+
+In **Settings → Providers**, select the Claude Code instance and turn on **Archive settled threads in Claude Code**. Each instance starts with this setting off.
+
+When you settle or archive an idle thread, T3 Code asks Claude Code to archive its session. Making the thread active again requests a restore. T3 Code skips busy threads and delegated tasks. If the request fails, the T3 Code action still succeeds.
+
+The Claude Code SDK marks the local session as archived in the selected account’s configuration directory. It keeps the transcript intact.
+
 ## Multiple accounts and presets
 
 Isolate separate Claude accounts or router presets with distinct `CLAUDE_CONFIG_DIR` directories:
